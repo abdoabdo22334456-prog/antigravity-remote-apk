@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -18,6 +19,8 @@ object NotificationHelper {
     const val CHANNEL_KEEPALIVE = "antigravity_keepalive"
     const val KEEPALIVE_NOTIFICATION_ID = 1001
     const val EXTRA_NOTIFICATION_URL = "extra_notification_url"
+    const val EXTRA_CONVERSATION_ID = "extra_conversation_id"
+    const val EXTRA_CHAT_TITLE = "extra_chat_title"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -51,7 +54,9 @@ object NotificationHelper {
         title: String,
         body: String,
         tag: String,
-        targetUrl: String? = null
+        targetUrl: String? = null,
+        conversationId: String? = null,
+        chatTitle: String? = null
     ) {
         ensureChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -67,6 +72,12 @@ object NotificationHelper {
             if (!targetUrl.isNullOrBlank()) {
                 putExtra(EXTRA_NOTIFICATION_URL, targetUrl)
             }
+            if (!conversationId.isNullOrBlank()) {
+                putExtra(EXTRA_CONVERSATION_ID, conversationId)
+            }
+            if (!chatTitle.isNullOrBlank()) {
+                putExtra(EXTRA_CHAT_TITLE, chatTitle)
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -75,8 +86,13 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val largeIcon = runCatching {
+            BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
+        }.getOrNull()
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_antigravity)
+            .apply { if (largeIcon != null) setLargeIcon(largeIcon) }
             .setContentTitle(title.ifBlank { context.getString(R.string.app_name) })
             .setContentText(body.ifBlank { "يوجد تحديث جديد من Antigravity Remote" })
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

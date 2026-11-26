@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -30,6 +31,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionStore: SessionStore
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingConversationId: String? = null
+    private var pendingChatTitle: String? = null
     @Volatile
     private var isInForeground = false
     private val lastAlertByTag = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -105,6 +109,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickDock()
         setupBackNavigation()
 
+        captureChatTarget(intent)
         val launchUrl = extractLaunchUrl(intent)
         val targetUrl = launchUrl?.also { sessionStore.saveLastUrl(it) } ?: sessionStore.getLastUrl()
         if (targetUrl == null) {
@@ -123,11 +128,36 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val incomingUrl = extractLaunchUrl(intent) ?: return
-        sessionStore.saveLastUrl(incomingUrl)
-        if (binding.webView.url != incomingUrl) {
-            loadRemoteUrl(incomingUrl)
+        captureChatTarget(intent)
+        val incomingUrl = extractLaunchUrl(intent)
+        if (incomingUrl != null) {
+            sessionStore.saveLastUrl(incomingUrl)
+            val currentUrl = binding.webView.url
+            if (currentUrl.isNullOrBlank() || (!currentUrl.contains("antigravity.google.com") && currentUrl != incomingUrl)) {
+                loadRemoteUrl(incomingUrl)
+                return
+            }
         }
+        dispatchPendingOpenChat()
+    }
+
+    private fun captureChatTarget(intent: Intent?) {
+        val cid = intent?.getStringExtra(NotificationHelper.EXTRA_CONVERSATION_ID)
+        val title = intent?.getStringExtra(NotificationHelper.EXTRA_CHAT_TITLE)
+        if (!cid.isNullOrBlank() || !title.isNullOrBlank()) {
+            pendingConversationId = cid
+            pendingChatTitle = title
+        }
+    }
+
+    private fun dispatchPendingOpenChat() {
+        val cid = pendingConversationId
+        val title = pendingChatTitle
+        if (cid.isNullOrBlank() && title.isNullOrBlank()) return
+        pendingConversationId = null
+        pendingChatTitle = null
+        val script = NotificationBridgeScript.buildOpenChatScript(cid, title)
+        binding.webView.evaluateJavascript(script, null)
     }
 
     private fun extractLaunchUrl(intent: Intent?): String? {
@@ -156,6 +186,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         isInForeground = true
         binding.webView.resumeTimers()
+        updateNotificationAccessVisibility()
     }
 
     override fun onPause() {
@@ -220,6 +251,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 CookieManager.getInstance().flush()
                 view?.evaluateJavascript(NotificationBridgeScript.BRIDGE_JS, null)
+                dispatchPendingOpenChat()
             }
         }
 
@@ -374,7 +406,18 @@ class MainActivity : AppCompatActivity() {
             hideDockMenu()
         }
 
+        binding.btnDockNotifAccess.setOnClickListener {
+            hideDockMenu()
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        updateNotificationAccessVisibility()
         scheduleDockFade()
+    }
+
+    private fun updateNotificationAccessVisibility() {
+        val enabled = packageName in NotificationManagerCompat.getEnabledListenerPackages(this)
+        binding.btnDockNotifAccess.visibility = if (enabled) View.GONE else View.VISIBLE
     }
 
     private fun toggleDockMenu() {

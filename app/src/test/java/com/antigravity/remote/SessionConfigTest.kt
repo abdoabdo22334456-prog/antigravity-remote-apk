@@ -64,4 +64,55 @@ class SessionConfigTest {
         assertFalse(SessionConfig.shouldDispatchAlert(1000L, 5000L, cooldownMs = 8000L))
         assertTrue(SessionConfig.shouldDispatchAlert(1000L, 9000L, cooldownMs = 8000L))
     }
+
+    @Test
+    fun `notification parser detects samsung internet and chrome antigravity notifications and extracts uuid`() {
+        val samsungTag =
+            "p#https://antigravity.google.com/#1agent-finished-e2f690c7-6752-4169-b1aa-b62ee5c906ee-1795716778315"
+        assertTrue(
+            NotificationParser.isAntigravityBrowserNotification(
+                "com.sec.android.app.sbrowser",
+                samsungTag,
+                "antigravity.google.com"
+            )
+        )
+        assertEquals(
+            "e2f690c7-6752-4169-b1aa-b62ee5c906ee",
+            NotificationParser.extractConversationId(samsungTag)
+        )
+
+        assertTrue(
+            NotificationParser.isAntigravityBrowserNotification(
+                "com.android.chrome",
+                "other-tag",
+                "antigravity.google.com"
+            )
+        )
+
+        assertFalse(
+            NotificationParser.isAntigravityBrowserNotification(
+                "com.zhiliaoapp.musically",
+                samsungTag,
+                "antigravity.google.com"
+            )
+        )
+        assertFalse(
+            NotificationParser.isAntigravityBrowserNotification(
+                "com.sec.android.app.sbrowser",
+                "p#https://youtube.com/#123",
+                "youtube.com"
+            )
+        )
+    }
+
+    @Test
+    fun `open chat script escapes quotes and embeds conversation id and title`() {
+        val script = NotificationBridgeScript.buildOpenChatScript(
+            "e2f690c7-6752-4169-b1aa-b62ee5c906ee",
+            "Integrate \"Remote\" Without App"
+        )
+        assertTrue(script.contains("e2f690c7-6752-4169-b1aa-b62ee5c906ee"))
+        assertTrue(script.contains("""Integrate \"Remote\" Without App"""))
+        assertTrue(script.contains("tryFindAndClick"))
+    }
 }

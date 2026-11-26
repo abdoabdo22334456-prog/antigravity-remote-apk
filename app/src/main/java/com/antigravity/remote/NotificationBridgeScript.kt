@@ -241,4 +241,106 @@ object NotificationBridgeScript {
             }
         })();
     """.trimIndent()
+
+    private fun escapeJsString(value: String): String {
+        val sb = StringBuilder(value.length + 8)
+        for (ch in value) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\'' -> sb.append("\\'")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun buildOpenChatScript(conversationId: String?, chatTitle: String?): String {
+        val cid = escapeJsString(conversationId.orEmpty().trim())
+        val title = escapeJsString(chatTitle.orEmpty().trim())
+        return """
+            (function() {
+                var cid = "$cid";
+                var chatTitle = "$title";
+                if (!cid && !chatTitle) return;
+                if (cid && window.location.href && window.location.href.indexOf(cid) !== -1) return;
+
+                function norm(s) {
+                    return (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                }
+
+                function isVisible(el) {
+                    if (!el) return false;
+                    var r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                }
+
+                function tryFindAndClick() {
+                    if (cid) {
+                        var byId = document.querySelector(
+                            'a[href*="' + cid + '"], [data-conversation-id="' + cid + '"], [data-id="' + cid + '"]'
+                        );
+                        if (byId) {
+                            byId.click();
+                            return true;
+                        }
+                    }
+
+                    var target = norm(chatTitle);
+                    if (target) {
+                        var nodes = document.querySelectorAll('a, button, [role="button"], [role="listitem"], [role="option"], li');
+                        var best = null;
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            if (!isVisible(el)) continue;
+                            var txt = norm(el.innerText || el.textContent);
+                            if (!txt || txt.length > target.length + 40) continue;
+                            if (txt === target) {
+                                el.click();
+                                return true;
+                            }
+                            if (!best && target.length >= 10 && (txt.indexOf(target) === 0 || target.indexOf(txt) === 0)) {
+                                best = el;
+                            }
+                        }
+                        if (best) {
+                            best.click();
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                if (tryFindAndClick()) return;
+
+                var openedDrawer = false;
+                var drawerBtn = document.querySelector(
+                    'button[aria-label*="menu" i], button[aria-label*="sidebar" i], button[aria-label*="chat" i], button[aria-label*="history" i], button[aria-label*="drawer" i], button[aria-label*="navigation" i]'
+                );
+                if (drawerBtn && isVisible(drawerBtn)) {
+                    drawerBtn.click();
+                    openedDrawer = true;
+                }
+
+                var attempts = 0;
+                var timer = setInterval(function() {
+                    attempts++;
+                    if (tryFindAndClick() || attempts >= 12) {
+                        clearInterval(timer);
+                    } else if (!openedDrawer && attempts === 2) {
+                        var btn = document.querySelector(
+                            'button[aria-label*="menu" i], button[aria-label*="sidebar" i], button[aria-label*="chat" i], button[aria-label*="history" i], button[aria-label*="drawer" i], button[aria-label*="navigation" i]'
+                        );
+                        if (btn && isVisible(btn)) {
+                            btn.click();
+                            openedDrawer = true;
+                        }
+                    }
+                }, 600);
+            })();
+        """.trimIndent()
+    }
 }

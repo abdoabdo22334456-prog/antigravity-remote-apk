@@ -150,6 +150,34 @@
                 android:layout_marginStart="10dp"
                 android:background="@drawable/bg_status_dot_off" />
         </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btnDockNotifAccess"
+            android:layout_width="wrap_content"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minWidth="128dp"
+            android:paddingHorizontal="10dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@string/dock_notif_access"
+                android:src="@drawable/ic_stat_antigravity" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="@string/dock_notif_access"
+                android:textColor="@color/ag_accent"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>
