@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/ag_bg">
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/previewView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Top controls -->
+    <FrameLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="16dp">
+
+        <ImageButton
+            android:id="@+id/btnClose"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="start|center_vertical"
+            android:background="@drawable/bg_dock_pill"
+            android:contentDescription="@string/keepalive_stop"
+            android:src="@drawable/ic_close" />
+
+        <ImageButton
+            android:id="@+id/btnFlash"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="end|center_vertical"
+            android:background="@drawable/bg_dock_pill"
+            android:contentDescription="@string/qr_scanner_title"
+            android:src="@drawable/ic_flash" />
+    </FrameLayout>
+
+    <!-- Center viewfinder -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp">
+
+        <View
+            android:layout_width="256dp"
+            android:layout_height="256dp"
+            android:background="@drawable/bg_qr_frame" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/qr_scanner_title"
+            android:textColor="@color/ag_text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="@string/qr_scanner_subtitle"
+            android:textColor="@color/ag_text_secondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Bottom direct open fallback -->
+    <Button
+        android:id="@+id/btnOpenDirect"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="36dp"
+        android:backgroundTint="#CC141923"
+        android:text="@string/qr_open_direct"
+        android:textAllCaps="false"
+        android:textColor="@color/ag_accent" />
+
+</FrameLayout>

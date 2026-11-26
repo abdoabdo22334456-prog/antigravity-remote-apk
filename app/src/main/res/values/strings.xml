@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Antigravity Remote</string>
+    <string name="qr_scanner_title">امسح QR انتي جرافتي</string>
+    <string name="qr_scanner_subtitle">وجّه الكاميرا على كود QR بتاع Antigravity Remote</string>
+    <string name="qr_open_direct">افتح antigravity.google.com مباشرة</string>
+    <string name="qr_invalid">الـ QR ده مش رابط ويب صالح</string>
+    <string name="qr_camera_denied">مطلوب صلاحية الكاميرا لمسح الـ QR</string>
+    <string name="dock_scan_qr">QR</string>
+    <string name="dock_reload">تحديث</string>
+    <string name="dock_keep_alive">الخلفية</string>
+    <string name="notif_channel_alerts_name">تنبيهات انتي جرافتي</string>
+    <string name="notif_channel_alerts_desc">إشعارات عند انتهاء الـ Agent أو طلب موافقة</string>
+    <string name="notif_channel_keepalive_name">حالة الاتصال في الخلفية</string>
+    <string name="notif_channel_keepalive_desc">يحافظ على اتصال الجلسة لإيصال الإشعارات</string>
+    <string name="keepalive_notif_title">Antigravity Remote متصل</string>
+    <string name="keepalive_notif_body">وضع الخلفية شغال لاستقبال التنبيهات فوراً</string>
+    <string name="keepalive_stop">إيقاف</string>
+</resources>

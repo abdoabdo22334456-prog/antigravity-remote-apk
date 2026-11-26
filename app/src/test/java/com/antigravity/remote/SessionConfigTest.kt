@@ -1,0 +1,45 @@
+package com.antigravity.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SessionConfigTest {
+
+    @Test
+    fun `accepts valid https and http qr urls and trims whitespace`() {
+        assertEquals(
+            "https://antigravity.google.com/remote?token=abc123",
+            SessionConfig.normalizeAndValidateUrl("  https://antigravity.google.com/remote?token=abc123 \n")
+        )
+        assertEquals(
+            "http://192.168.1.42:8080/session",
+            SessionConfig.normalizeAndValidateUrl("http://192.168.1.42:8080/session")
+        )
+    }
+
+    @Test
+    fun `rejects unsafe or non-http schemes and blank payloads`() {
+        assertNull(SessionConfig.normalizeAndValidateUrl(""))
+        assertNull(SessionConfig.normalizeAndValidateUrl("   "))
+        assertNull(SessionConfig.normalizeAndValidateUrl("javascript:alert(1)"))
+        assertNull(SessionConfig.normalizeAndValidateUrl("file:///etc/passwd"))
+        assertNull(SessionConfig.normalizeAndValidateUrl("ftp://example.com/file"))
+        assertNull(SessionConfig.normalizeAndValidateUrl("not a url at all"))
+        assertNull(SessionConfig.normalizeAndValidateUrl("https://"))
+    }
+
+    @Test
+    fun `sanitizes android webview marker from user agent for google login`() {
+        val rawUa =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.122 Mobile Safari/537.36"
+        val cleaned = SessionConfig.sanitizeUserAgent(rawUa)
+
+        assertFalse(cleaned.contains("; wv"))
+        assertFalse(cleaned.contains("Version/4.0"))
+        assertTrue(cleaned.contains("Chrome/126.0.6478.122"))
+        assertTrue(cleaned.contains("Mobile Safari/537.36"))
+    }
+}

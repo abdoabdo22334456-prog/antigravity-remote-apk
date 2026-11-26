@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AntigravityRemote" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/ag_bg</item>
+        <item name="android:colorBackground">@color/ag_bg</item>
+        <item name="android:statusBarColor">@color/ag_bg</item>
+        <item name="android:navigationBarColor">@color/ag_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/ag_accent</item>
+        <item name="colorSurface">@color/ag_surface</item>
+    </style>
+</resources>

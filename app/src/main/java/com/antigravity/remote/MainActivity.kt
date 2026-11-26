@@ -1,0 +1,411 @@
+package com.antigravity.remote
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Dialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import com.antigravity.remote.databinding.ActivityMainBinding
+import kotlin.math.abs
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var sessionStore: SessionStore
+
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val fadeOutRunnable = Runnable {
+        binding.dockPill.animate().alpha(0.42f).setDuration(300).start()
+    }
+
+    private val keepAliveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateKeepAliveIndicators()
+        }
+    }
+
+    private val qrLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val url = result.data?.getStringExtra(QrScannerActivity.EXTRA_SCANNED_URL)
+                ?: sessionStore.getLastUrl()
+            if (!url.isNullOrBlank()) {
+                loadRemoteUrl(url)
+            }
+        } else if (sessionStore.getLastUrl() == null) {
+            finish()
+        }
+    }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        filePathCallback?.onReceiveValue(uris.toTypedArray())
+        filePathCallback = null
+    }
+
+    private val requestNotifPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        sessionStore = SessionStore(this)
+        NotificationHelper.ensureChannels(this)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        configureWebView()
+        setupQuickDock()
+        setupBackNavigation()
+
+        val savedUrl = sessionStore.getLastUrl()
+        if (savedUrl == null) {
+            qrLauncher.launch(Intent(this, QrScannerActivity::class.java))
+        } else {
+            loadRemoteUrl(savedUrl)
+            requestNotificationsIfNeeded()
+        }
+
+        if (sessionStore.isKeepAliveEnabled()) {
+            KeepAliveService.start(this)
+        }
+        updateKeepAliveIndicators()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(
+            this,
+            keepAliveReceiver,
+            IntentFilter(KeepAliveService.ACTION_KEEP_ALIVE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        updateKeepAliveIndicators()
+    }
+
+    override fun onStop() {
+        unregisterReceiver(keepAliveReceiver)
+        super.onStop()
+    }
+
+    override fun onPause() {
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(fadeOutRunnable)
+        binding.webView.destroy()
+        super.onDestroy()
+    }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        val wv = binding.webView
+        wv.setBackgroundColor(Color.parseColor("#0B0E14"))
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(wv, true)
+
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = SessionConfig.sanitizeUserAgent(userAgentString)
+        }
+
+        wv.addJavascriptInterface(AntigravityJsBridge(), "AntigravityNative")
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val url = request?.url?.toString() ?: return false
+                return !(url.startsWith("https://") || url.startsWith("http://"))
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
+                view?.evaluateJavascript(NotificationBridgeScript.BRIDGE_JS, null)
+            }
+        }
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                binding.loadingProgress.progress = newProgress
+                binding.loadingProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                filePathCallback = callback
+                val mime = fileChooserParams?.acceptTypes?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "*/*"
+                fileChooserLauncher.launch(mime)
+                return true
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request?.grant(request.resources)
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val popupWebView = createPopupWebView()
+                val dialog = Dialog(this@MainActivity, android.R.style.Theme_Black_NoTitleBar_Fullscreen).apply {
+                    setContentView(popupWebView)
+                    setOnDismissListener { popupWebView.destroy() }
+                }
+                popupWebView.webChromeClient = object : WebChromeClient() {
+                    override fun onCloseWindow(window: WebView?) {
+                        dialog.dismiss()
+                    }
+                }
+                popupWebView.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        CookieManager.getInstance().flush()
+                    }
+                }
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                transport.webView = popupWebView
+                resultMsg.sendToTarget()
+                dialog.show()
+                return true
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createPopupWebView(): WebView {
+        return WebView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#0B0E14"))
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                userAgentString = SessionConfig.sanitizeUserAgent(userAgentString)
+            }
+        }
+    }
+
+    private fun loadRemoteUrl(url: String) {
+        requestNotificationsIfNeeded()
+        binding.webView.loadUrl(url)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupQuickDock() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var isDragging = false
+
+        binding.dockPill.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    mainHandler.removeCallbacks(fadeOutRunnable)
+                    v.animate().alpha(1f).setDuration(120).start()
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = v.x
+                    startY = v.y
+                    isDragging = false
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (abs(dx) > 12f || abs(dy) > 12f) {
+                        isDragging = true
+                        val maxX = (binding.rootContainer.width - v.width).toFloat().coerceAtLeast(0f)
+                        val maxY = (binding.rootContainer.height - v.height).toFloat().coerceAtLeast(0f)
+                        v.x = (startX + dx).coerceIn(0f, maxX)
+                        v.y = (startY + dy).coerceIn(0f, maxY)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    if (!isDragging) {
+                        toggleDockMenu()
+                    } else {
+                        val margin = (12 * resources.displayMetrics.density)
+                        val targetX = if (v.x + v.width / 2f < binding.rootContainer.width / 2f) {
+                            margin
+                        } else {
+                            (binding.rootContainer.width - v.width - margin).coerceAtLeast(margin)
+                        }
+                        v.animate().x(targetX).setDuration(180).start()
+                    }
+                    scheduleDockFade()
+                    true
+                }
+
+                else -> false
+            }
+        }
+
+        binding.btnDockQr.setOnClickListener {
+            hideDockMenu()
+            qrLauncher.launch(Intent(this, QrScannerActivity::class.java))
+        }
+
+        binding.btnDockReload.setOnClickListener {
+            hideDockMenu()
+            binding.webView.reload()
+        }
+
+        binding.btnDockKeepAlive.setOnClickListener {
+            val next = !sessionStore.isKeepAliveEnabled()
+            sessionStore.setKeepAliveEnabled(next)
+            if (next) {
+                requestNotificationsIfNeeded()
+                KeepAliveService.start(this)
+            } else {
+                KeepAliveService.stop(this)
+            }
+            updateKeepAliveIndicators()
+            hideDockMenu()
+        }
+
+        scheduleDockFade()
+    }
+
+    private fun toggleDockMenu() {
+        val show = binding.dockMenu.visibility != View.VISIBLE
+        if (show) {
+            binding.dockMenu.y = binding.dockPill.y.coerceIn(
+                24f,
+                (binding.rootContainer.height - 220f).coerceAtLeast(24f)
+            )
+            binding.dockMenu.visibility = View.VISIBLE
+        } else {
+            binding.dockMenu.visibility = View.GONE
+        }
+    }
+
+    private fun hideDockMenu() {
+        binding.dockMenu.visibility = View.GONE
+        scheduleDockFade()
+    }
+
+    private fun scheduleDockFade() {
+        mainHandler.removeCallbacks(fadeOutRunnable)
+        if (binding.dockMenu.visibility != View.VISIBLE) {
+            mainHandler.postDelayed(fadeOutRunnable, 4000L)
+        }
+    }
+
+    private fun updateKeepAliveIndicators() {
+        val active = sessionStore.isKeepAliveEnabled()
+        val dotDrawable = if (active) R.drawable.bg_status_dot_on else R.drawable.bg_status_dot_off
+        binding.pillStatusDot.setBackgroundResource(dotDrawable)
+        binding.menuStatusDot.setBackgroundResource(dotDrawable)
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    binding.dockMenu.visibility == View.VISIBLE -> hideDockMenu()
+                    binding.webView.canGoBack() -> binding.webView.goBack()
+                    else -> moveTaskToBack(true)
+                }
+            }
+        })
+    }
+
+    inner class AntigravityJsBridge {
+        @JavascriptInterface
+        fun onWebNotification(title: String?, body: String?, tag: String?) {
+            NotificationHelper.showAgentAlert(
+                this@MainActivity,
+                title.orEmpty(),
+                body.orEmpty(),
+                tag.orEmpty()
+            )
+        }
+
+        @JavascriptInterface
+        fun onTitleAlert(newTitle: String?) {
+            if (!newTitle.isNullOrBlank()) {
+                NotificationHelper.showAgentAlert(
+                    this@MainActivity,
+                    "Antigravity Remote",
+                    newTitle,
+                    "title_alert"
+                )
+            }
+        }
+    }
+}
