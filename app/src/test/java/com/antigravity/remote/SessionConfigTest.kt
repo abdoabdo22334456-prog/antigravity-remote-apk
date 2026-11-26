@@ -42,4 +42,13 @@ class SessionConfigTest {
         assertTrue(cleaned.contains("Chrome/126.0.6478.122"))
         assertTrue(cleaned.contains("Mobile Safari/537.36"))
     }
+
+    @Test
+    fun `notification bridge script polyfills document-start browser notification apis`() {
+        val js = NotificationBridgeScript.BRIDGE_JS
+        assertTrue(js.contains("navigator.permissions"))
+        assertTrue(js.contains("ServiceWorkerRegistration.prototype.showNotification"))
+        assertTrue(js.contains("DOMContentLoaded"))
+        assertTrue(js.contains("window.AntigravityNative"))
+    }
 }

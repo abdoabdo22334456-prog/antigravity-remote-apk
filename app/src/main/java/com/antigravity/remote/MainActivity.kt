@@ -34,6 +34,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.antigravity.remote.databinding.ActivityMainBinding
 import kotlin.math.abs
 
@@ -100,11 +102,12 @@ class MainActivity : AppCompatActivity() {
         setupQuickDock()
         setupBackNavigation()
 
-        val savedUrl = sessionStore.getLastUrl()
-        if (savedUrl == null) {
+        val launchUrl = SessionConfig.normalizeAndValidateUrl(intent?.dataString)
+        val targetUrl = launchUrl?.also { sessionStore.saveLastUrl(it) } ?: sessionStore.getLastUrl()
+        if (targetUrl == null) {
             qrLauncher.launch(Intent(this, QrScannerActivity::class.java))
         } else {
-            loadRemoteUrl(savedUrl)
+            loadRemoteUrl(targetUrl)
             requestNotificationsIfNeeded()
         }
 
@@ -112,6 +115,14 @@ class MainActivity : AppCompatActivity() {
             KeepAliveService.start(this)
         }
         updateKeepAliveIndicators()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val incomingUrl = SessionConfig.normalizeAndValidateUrl(intent.dataString) ?: return
+        sessionStore.saveLastUrl(incomingUrl)
+        loadRemoteUrl(incomingUrl)
     }
 
     override fun onStart() {
@@ -173,6 +184,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.addJavascriptInterface(AntigravityJsBridge(), "AntigravityNative")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(
+                wv,
+                NotificationBridgeScript.BRIDGE_JS,
+                setOf("*")
+            )
+        }
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
