@@ -45,6 +45,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionStore: SessionStore
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    @Volatile
+    private var isInForeground = false
+    private val lastAlertByTag = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val fadeOutRunnable = Runnable {
         binding.dockPill.animate().alpha(0.42f).setDuration(300).start()
@@ -141,7 +144,14 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        isInForeground = true
+        binding.webView.resumeTimers()
+    }
+
     override fun onPause() {
+        isInForeground = false
         CookieManager.getInstance().flush()
         super.onPause()
     }
@@ -417,13 +427,26 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onTitleAlert(newTitle: String?) {
             if (!newTitle.isNullOrBlank()) {
-                NotificationHelper.showAgentAlert(
-                    this@MainActivity,
-                    "Antigravity Remote",
-                    newTitle,
-                    "title_alert"
-                )
+                dispatchBackgroundAlert("Antigravity Remote", newTitle, "title_alert")
             }
+        }
+
+        @JavascriptInterface
+        fun onDomAlert(title: String?, body: String?, tag: String?) {
+            dispatchBackgroundAlert(
+                title.orEmpty().ifBlank { "Antigravity Remote" },
+                body.orEmpty(),
+                tag.orEmpty().ifBlank { "dom_alert" }
+            )
+        }
+
+        private fun dispatchBackgroundAlert(title: String, body: String, tag: String) {
+            if (isInForeground) return
+            val now = System.currentTimeMillis()
+            val last = lastAlertByTag[tag] ?: 0L
+            if (!SessionConfig.shouldDispatchAlert(last, now)) return
+            lastAlertByTag[tag] = now
+            NotificationHelper.showAgentAlert(this@MainActivity, title, body, tag)
         }
     }
 }

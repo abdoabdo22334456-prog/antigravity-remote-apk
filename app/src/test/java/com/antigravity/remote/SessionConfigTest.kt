@@ -50,5 +50,16 @@ class SessionConfigTest {
         assertTrue(js.contains("ServiceWorkerRegistration.prototype.showNotification"))
         assertTrue(js.contains("DOMContentLoaded"))
         assertTrue(js.contains("window.AntigravityNative"))
+        assertTrue(js.contains("HTMLAudioElement.prototype.play"))
+        assertTrue(js.contains("onDomAlert"))
+        assertTrue(js.contains("dom_approval"))
+        assertTrue(js.contains("dom_complete"))
+    }
+
+    @Test
+    fun `rate limiter allows first alert, blocks within cooldown, and allows after cooldown`() {
+        assertTrue(SessionConfig.shouldDispatchAlert(0L, 1000L))
+        assertFalse(SessionConfig.shouldDispatchAlert(1000L, 5000L, cooldownMs = 8000L))
+        assertTrue(SessionConfig.shouldDispatchAlert(1000L, 9000L, cooldownMs = 8000L))
     }
 }

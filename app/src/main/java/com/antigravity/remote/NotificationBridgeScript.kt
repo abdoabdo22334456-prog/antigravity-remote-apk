@@ -51,7 +51,6 @@ object NotificationBridgeScript {
                 window.Notification = BridgedNotification;
             }
 
-            // Polyfill navigator.permissions.query({ name: 'notifications' }) so web apps see granted status
             try {
                 const grantedStatus = {
                     state: 'granted',
@@ -83,7 +82,6 @@ object NotificationBridgeScript {
                 }
             } catch (_) {}
 
-            // Hook ServiceWorkerRegistration.prototype.showNotification when available
             try {
                 if (typeof ServiceWorkerRegistration !== 'undefined' && ServiceWorkerRegistration.prototype) {
                     ServiceWorkerRegistration.prototype.showNotification = function(title, options) {
@@ -100,33 +98,138 @@ object NotificationBridgeScript {
                 }
             } catch (_) {}
 
-            function attachTitleObserver() {
-                let lastTitle = document.title || '';
-                let debounceTimer = null;
-                const titleEl = document.querySelector('title');
-                const target = titleEl || document.head || document.documentElement;
-                if (!target || typeof MutationObserver === 'undefined') return;
-
-                const observer = new MutationObserver(() => {
-                    const current = document.title || '';
-                    if (current === lastTitle) return;
-                    lastTitle = current;
-                    clearTimeout(debounceTimer);
-                    debounceTimer = setTimeout(() => {
-                        if (/^\(\d+\)|approval|action|waiting|complete|done/i.test(current)) {
+            // Audio chime hook for in-page notification sounds
+            try {
+                if (typeof HTMLAudioElement !== 'undefined' && HTMLAudioElement.prototype && typeof HTMLAudioElement.prototype.play === 'function') {
+                    const origPlay = HTMLAudioElement.prototype.play;
+                    let lastAudioMs = 0;
+                    HTMLAudioElement.prototype.play = function() {
+                        const now = Date.now();
+                        if (now - lastAudioMs > 10000) {
+                            lastAudioMs = now;
                             try {
-                                native.onTitleAlert(current);
+                                native.onDomAlert('Antigravity Remote', 'تنبيه جديد من الـ Agent', 'audio_chime');
                             } catch (_) {}
                         }
-                    }, 2000);
+                        return origPlay.apply(this, arguments);
+                    };
+                }
+            } catch (_) {}
+
+            function startObservers() {
+                // 1. Title observer
+                let lastTitle = document.title || '';
+                let titleTimer = null;
+                const titleEl = document.querySelector('title') || document.head;
+                if (titleEl && typeof MutationObserver !== 'undefined') {
+                    const titleObs = new MutationObserver(() => {
+                        const current = document.title || '';
+                        if (current === lastTitle) return;
+                        lastTitle = current;
+                        clearTimeout(titleTimer);
+                        titleTimer = setTimeout(() => {
+                            if (/^\(\d+\)|approval|action|waiting|complete|done/i.test(current)) {
+                                try {
+                                    native.onTitleAlert(current);
+                                } catch (_) {}
+                            }
+                        }, 2000);
+                    });
+                    titleObs.observe(titleEl, { childList: true, characterData: true, subtree: true });
+                }
+
+                // 2. Smart DOM / Agent-state observer (approvals + working->idle completion)
+                const body = document.body || document.documentElement;
+                if (!body || typeof MutationObserver === 'undefined') return;
+
+                const approvalRegex = /^(approve|allow|accept|proceed|run command|confirm|reject|deny|موافقة|سماح)$/i;
+                const approvalContainsRegex = /(approve|allow|run command|proceed with|needs your approval|waiting for approval)/i;
+                const busyRegex = /^(stop|cancel|abort|إيقاف|إلغاء)$/i;
+
+                let lastApprovalSig = '';
+                let lastApprovalMs = 0;
+                let wasBusy = false;
+                let busyStartTextLen = 0;
+                let idleTimer = null;
+                let scanTimer = null;
+
+                function isVisible(el) {
+                    if (!el) return false;
+                    const style = window.getComputedStyle(el);
+                    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0;
+                }
+
+                function inspectAgentDom() {
+                    const buttons = document.querySelectorAll('button, [role="button"]');
+                    let isBusyNow = !!document.querySelector('[aria-busy="true"], [role="progressbar"]');
+                    let approvalText = '';
+
+                    for (let i = 0; i < buttons.length; i++) {
+                        const btn = buttons[i];
+                        if (!isVisible(btn)) continue;
+                        const label = (btn.innerText || btn.textContent || btn.getAttribute('aria-label') || '').trim();
+                        if (!label || label.length > 60) continue;
+
+                        if (busyRegex.test(label)) {
+                            isBusyNow = true;
+                        }
+                        if (!approvalText && (approvalRegex.test(label) || approvalContainsRegex.test(label))) {
+                            const container = btn.closest('section, article, div[class], form') || btn.parentElement;
+                            const snippet = container ? (container.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : label;
+                            approvalText = label + ' :: ' + snippet;
+                        }
+                    }
+
+                    const now = Date.now();
+                    if (approvalText) {
+                        if (approvalText !== lastApprovalSig || (now - lastApprovalMs) > 20000) {
+                            lastApprovalSig = approvalText;
+                            lastApprovalMs = now;
+                            const bodyMsg = approvalText.split(' :: ')[1] || approvalText;
+                            try {
+                                native.onDomAlert('Antigravity: مطلوب موافقتك', bodyMsg, 'dom_approval');
+                            } catch (_) {}
+                        }
+                    }
+
+                    const curLen = (document.body && document.body.innerText) ? document.body.innerText.length : 0;
+                    if (isBusyNow) {
+                        if (!wasBusy) {
+                            wasBusy = true;
+                            busyStartTextLen = curLen;
+                        }
+                        clearTimeout(idleTimer);
+                        idleTimer = null;
+                    } else if (wasBusy && !idleTimer) {
+                        idleTimer = setTimeout(() => {
+                            wasBusy = false;
+                            idleTimer = null;
+                            const endLen = (document.body && document.body.innerText) ? document.body.innerText.length : 0;
+                            if (Math.abs(endLen - busyStartTextLen) > 12) {
+                                try {
+                                    native.onDomAlert('Antigravity: المهمة خلصت', 'الـ Agent أنهى الخطوة الحالية وجاهز للمتابعة', 'dom_complete');
+                                } catch (_) {}
+                            }
+                        }, 2500);
+                    }
+                }
+
+                const domObs = new MutationObserver(() => {
+                    if (scanTimer) return;
+                    scanTimer = setTimeout(() => {
+                        scanTimer = null;
+                        try { inspectAgentDom(); } catch (_) {}
+                    }, 1200);
                 });
-                observer.observe(target, { childList: true, characterData: true, subtree: true });
+                domObs.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'disabled', 'class'] });
             }
 
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', attachTitleObserver, { once: true });
+                document.addEventListener('DOMContentLoaded', startObservers, { once: true });
             } else {
-                attachTitleObserver();
+                startObservers();
             }
         })();
     """.trimIndent()

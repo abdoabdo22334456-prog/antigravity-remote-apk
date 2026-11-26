@@ -26,6 +26,11 @@ object SessionConfig {
             .replace(Regex("""\s{2,}"""), " ")
             .trim()
     }
+
+    fun shouldDispatchAlert(lastSentMs: Long, nowMs: Long, cooldownMs: Long = 8000L): Boolean {
+        if (lastSentMs <= 0L) return true
+        return (nowMs - lastSentMs) >= cooldownMs
+    }
 }
 
 class SessionStore(context: Context) {
