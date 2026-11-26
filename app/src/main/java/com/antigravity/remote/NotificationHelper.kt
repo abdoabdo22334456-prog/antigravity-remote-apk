@@ -17,6 +17,7 @@ object NotificationHelper {
     const val CHANNEL_ALERTS = "antigravity_alerts"
     const val CHANNEL_KEEPALIVE = "antigravity_keepalive"
     const val KEEPALIVE_NOTIFICATION_ID = 1001
+    const val EXTRA_NOTIFICATION_URL = "extra_notification_url"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -45,7 +46,13 @@ object NotificationHelper {
         manager.createNotificationChannel(keepAliveChannel)
     }
 
-    fun showAgentAlert(context: Context, title: String, body: String, tag: String) {
+    fun showAgentAlert(
+        context: Context,
+        title: String,
+        body: String,
+        tag: String,
+        targetUrl: String? = null
+    ) {
         ensureChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -54,12 +61,16 @@ object NotificationHelper {
             return
         }
 
+        val notifId = if (tag.isNotBlank()) tag.hashCode() else (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!targetUrl.isNullOrBlank()) {
+                putExtra(EXTRA_NOTIFICATION_URL, targetUrl)
+            }
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
-            0,
+            notifId,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -75,7 +86,6 @@ object NotificationHelper {
             .setContentIntent(contentPendingIntent)
             .build()
 
-        val notifId = if (tag.isNotBlank()) tag.hashCode() else (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
         } catch (_: SecurityException) {

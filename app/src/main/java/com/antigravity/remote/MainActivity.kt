@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickDock()
         setupBackNavigation()
 
-        val launchUrl = SessionConfig.normalizeAndValidateUrl(intent?.dataString)
+        val launchUrl = extractLaunchUrl(intent)
         val targetUrl = launchUrl?.also { sessionStore.saveLastUrl(it) } ?: sessionStore.getLastUrl()
         if (targetUrl == null) {
             qrLauncher.launch(Intent(this, QrScannerActivity::class.java))
@@ -123,9 +123,17 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val incomingUrl = SessionConfig.normalizeAndValidateUrl(intent.dataString) ?: return
+        val incomingUrl = extractLaunchUrl(intent) ?: return
         sessionStore.saveLastUrl(incomingUrl)
-        loadRemoteUrl(incomingUrl)
+        if (binding.webView.url != incomingUrl) {
+            loadRemoteUrl(incomingUrl)
+        }
+    }
+
+    private fun extractLaunchUrl(intent: Intent?): String? {
+        val extraUrl = intent?.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_URL)
+        return SessionConfig.normalizeAndValidateUrl(extraUrl)
+            ?: SessionConfig.normalizeAndValidateUrl(intent?.dataString)
     }
 
     override fun onStart() {
@@ -415,38 +423,50 @@ class MainActivity : AppCompatActivity() {
 
     inner class AntigravityJsBridge {
         @JavascriptInterface
-        fun onWebNotification(title: String?, body: String?, tag: String?) {
+        fun onWebNotification(title: String?, body: String?, tag: String?, url: String?) {
             NotificationHelper.showAgentAlert(
                 this@MainActivity,
                 title.orEmpty(),
                 body.orEmpty(),
-                tag.orEmpty()
+                tag.orEmpty(),
+                SessionConfig.normalizeAndValidateUrl(url)
             )
         }
 
         @JavascriptInterface
-        fun onTitleAlert(newTitle: String?) {
+        fun onTitleAlert(newTitle: String?, url: String?) {
             if (!newTitle.isNullOrBlank()) {
-                dispatchBackgroundAlert("Antigravity Remote", newTitle, "title_alert")
+                dispatchBackgroundAlert(
+                    "Antigravity Remote",
+                    newTitle,
+                    "title_alert",
+                    SessionConfig.normalizeAndValidateUrl(url)
+                )
             }
         }
 
         @JavascriptInterface
-        fun onDomAlert(title: String?, body: String?, tag: String?) {
+        fun onDomAlert(title: String?, body: String?, tag: String?, url: String?) {
             dispatchBackgroundAlert(
                 title.orEmpty().ifBlank { "Antigravity Remote" },
                 body.orEmpty(),
-                tag.orEmpty().ifBlank { "dom_alert" }
+                tag.orEmpty().ifBlank { "dom_alert" },
+                SessionConfig.normalizeAndValidateUrl(url)
             )
         }
 
-        private fun dispatchBackgroundAlert(title: String, body: String, tag: String) {
+        private fun dispatchBackgroundAlert(
+            title: String,
+            body: String,
+            tag: String,
+            targetUrl: String?
+        ) {
             if (isInForeground) return
             val now = System.currentTimeMillis()
             val last = lastAlertByTag[tag] ?: 0L
             if (!SessionConfig.shouldDispatchAlert(last, now)) return
             lastAlertByTag[tag] = now
-            NotificationHelper.showAgentAlert(this@MainActivity, title, body, tag)
+            NotificationHelper.showAgentAlert(this@MainActivity, title, body, tag, targetUrl)
         }
     }
 }

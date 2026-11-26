@@ -9,6 +9,15 @@ object NotificationBridgeScript {
             const native = window.AntigravityNative;
             if (!native) return;
 
+            function resolveAlertUrl(opts) {
+                try {
+                    if (opts && opts.data && typeof opts.data.url === 'string' && opts.data.url.trim()) {
+                        return new URL(opts.data.url, window.location.href).href;
+                    }
+                } catch (_) {}
+                return window.location.href || '';
+            }
+
             class BridgedNotification {
                 constructor(title, options) {
                     const opts = options || {};
@@ -20,7 +29,7 @@ object NotificationBridgeScript {
                     this.onerror = null;
                     this.onshow = null;
                     try {
-                        native.onWebNotification(this.title, this.body, this.tag);
+                        native.onWebNotification(this.title, this.body, this.tag, resolveAlertUrl(opts));
                     } catch (_) {}
                 }
                 static get permission() {
@@ -90,7 +99,8 @@ object NotificationBridgeScript {
                             native.onWebNotification(
                                 String(title || 'Antigravity Remote'),
                                 String(opts.body || ''),
-                                String(opts.tag || '')
+                                String(opts.tag || ''),
+                                resolveAlertUrl(opts)
                             );
                         } catch (_) {}
                         return Promise.resolve();
@@ -108,7 +118,7 @@ object NotificationBridgeScript {
                         if (now - lastAudioMs > 10000) {
                             lastAudioMs = now;
                             try {
-                                native.onDomAlert('Antigravity Remote', 'تنبيه جديد من الـ Agent', 'audio_chime');
+                                native.onDomAlert('Antigravity Remote', 'تنبيه جديد من الـ Agent', 'audio_chime', window.location.href || '');
                             } catch (_) {}
                         }
                         return origPlay.apply(this, arguments);
@@ -117,7 +127,6 @@ object NotificationBridgeScript {
             } catch (_) {}
 
             function startObservers() {
-                // 1. Title observer
                 let lastTitle = document.title || '';
                 let titleTimer = null;
                 const titleEl = document.querySelector('title') || document.head;
@@ -130,7 +139,7 @@ object NotificationBridgeScript {
                         titleTimer = setTimeout(() => {
                             if (/^\(\d+\)|approval|action|waiting|complete|done/i.test(current)) {
                                 try {
-                                    native.onTitleAlert(current);
+                                    native.onTitleAlert(current, window.location.href || '');
                                 } catch (_) {}
                             }
                         }, 2000);
@@ -138,7 +147,6 @@ object NotificationBridgeScript {
                     titleObs.observe(titleEl, { childList: true, characterData: true, subtree: true });
                 }
 
-                // 2. Smart DOM / Agent-state observer (approvals + working->idle completion)
                 const body = document.body || document.documentElement;
                 if (!body || typeof MutationObserver === 'undefined') return;
 
@@ -189,7 +197,7 @@ object NotificationBridgeScript {
                             lastApprovalMs = now;
                             const bodyMsg = approvalText.split(' :: ')[1] || approvalText;
                             try {
-                                native.onDomAlert('Antigravity: مطلوب موافقتك', bodyMsg, 'dom_approval');
+                                native.onDomAlert('Antigravity: مطلوب موافقتك', bodyMsg, 'dom_approval', window.location.href || '');
                             } catch (_) {}
                         }
                     }
@@ -209,7 +217,7 @@ object NotificationBridgeScript {
                             const endLen = (document.body && document.body.innerText) ? document.body.innerText.length : 0;
                             if (Math.abs(endLen - busyStartTextLen) > 12) {
                                 try {
-                                    native.onDomAlert('Antigravity: المهمة خلصت', 'الـ Agent أنهى الخطوة الحالية وجاهز للمتابعة', 'dom_complete');
+                                    native.onDomAlert('Antigravity: المهمة خلصت', 'الـ Agent أنهى الخطوة الحالية وجاهز للمتابعة', 'dom_complete', window.location.href || '');
                                 } catch (_) {}
                             }
                         }, 2500);

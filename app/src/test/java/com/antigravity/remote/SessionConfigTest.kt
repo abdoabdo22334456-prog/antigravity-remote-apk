@@ -54,6 +54,8 @@ class SessionConfigTest {
         assertTrue(js.contains("onDomAlert"))
         assertTrue(js.contains("dom_approval"))
         assertTrue(js.contains("dom_complete"))
+        assertTrue(js.contains("resolveAlertUrl"))
+        assertTrue(js.contains("window.location.href"))
     }
 
     @Test

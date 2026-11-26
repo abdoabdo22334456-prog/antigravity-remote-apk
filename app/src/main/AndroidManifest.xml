@@ -39,6 +39,9 @@
                 <data
                     android:scheme="https"
                     android:host="antigravity.google.com" />
+                <data
+                    android:scheme="https"
+                    android:host="*.antigravity.google.com" />
             </intent-filter>
         </activity>
 
